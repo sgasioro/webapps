@@ -103,23 +103,35 @@
 
   // ---------- Round setup ----------
 
-  function buildPool(size) {
+  // With newOnly, no spots are reserved for names you've seen before; they only fill in
+  // once every name has been seen. While comparing with someone, names they've ranked get
+  // a chance first: ones you've seen only once take the in-the-running spots, and ones
+  // you haven't seen go in right after your own added names.
+  function buildPool(size, newOnly) {
     const g = gd();
     const eligible = allNames().filter(n => !g.retired[n]);
     const favs = topNames().slice(0, FAVORITE_POOL);
     const favSet = new Set(favs);
     const running = favorites().map(([n]) => n).filter(n => !favSet.has(n));
-    const half = Math.round((size * RETURNING_SHARE) / 2);
+    const half = newOnly ? 0 : Math.round((size * RETURNING_SHARE) / 2);
     // Favorites with the fewest rounds behind their score come back first; ties are random.
     const leastTested = shuffle(favs).sort((a, b) => g.stats[a].seen - g.stats[b].seen);
-    const pool = leastTested.slice(0, half).concat(shuffle(running).slice(0, half));
+    const theirs = db.partner ? db.partner[db.gender].favorites : [];
+    const theirSet = new Set(theirs);
+    const rematch = theirs.filter(n => g.stats[n] && g.stats[n].seen === 1 && running.includes(n));
+    const rematchSet = new Set(rematch);
+    const pool = leastTested.slice(0, half)
+      .concat(rematch.concat(shuffle(running).filter(n => !rematchSet.has(n))).slice(0, half));
     const inPool = new Set(pool);
 
-    // Fill with names never seen before (added names first), then with previously-seen
-    // middling names.
+    // Fill with names never seen before (your added names first, then names they've
+    // ranked), then with previously-seen middling names.
     const unseen = shuffle(eligible.filter(n => !g.stats[n]));
     const custom = new Set(g.custom);
-    for (const n of unseen.filter(n => custom.has(n)).concat(unseen.filter(n => !custom.has(n)))) {
+    const order = unseen.filter(n => custom.has(n))
+      .concat(unseen.filter(n => !custom.has(n) && theirSet.has(n)))
+      .concat(unseen.filter(n => !custom.has(n) && !theirSet.has(n)));
+    for (const n of order) {
       if (pool.length >= size) break;
       pool.push(n); inPool.add(n);
     }
@@ -131,7 +143,7 @@
   }
 
   function startRound() {
-    const pool = buildPool(db.poolSize);
+    const pool = buildPool(db.poolSize, db.newOnly);
     if (pool.length < 2) { alert('Not enough active names left. Restore some retired names or add your own.'); return; }
     // See round.js for how matchups are chosen; picks are [winner, loser] pairs.
     gd().session = { pool, picks: [], k: db.topK };
@@ -384,6 +396,11 @@
           <div class="segmented">
             ${TOP_SIZES.map(n => `<button type="button" data-topk="${n}" aria-pressed="${n === db.topK}">${n}</button>`).join('')}
           </div>
+          <span class="small muted">Names you've seen</span>
+          <div class="segmented">
+            <button type="button" data-newonly="false" aria-pressed="${!db.newOnly}">Mix in</button>
+            <button type="button" data-newonly="true" aria-pressed="${Boolean(db.newOnly)}">New only</button>
+          </div>
         </div>
         <div class="row" style="justify-content: space-between">
           <span class="small muted">Up to ${NameRound.maxPicks(db.poolSize, db.topK)} picks</span>
@@ -516,6 +533,7 @@
     if (t.dataset.choose) return pick(t);
     if (t.dataset.size) { db.poolSize = Number(t.dataset.size); save(); return render(); }
     if (t.dataset.topk) { db.topK = Number(t.dataset.topk); save(); return render(); }
+    if (t.dataset.newonly) { db.newOnly = t.dataset.newonly === 'true'; save(); return render(); }
     if (t.dataset.restore) {
       const r = gd().lastResult;
       if (r && r.retiredNow.includes(t.dataset.restore)) {
