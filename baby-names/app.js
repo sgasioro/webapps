@@ -93,6 +93,13 @@
     return favorites(g).filter(([, st]) => st.tops > 0).map(([n]) => n);
   }
 
+  // Names you've seen that have never made a round's top and aren't retired.
+  function runningNames() {
+    const g = gd();
+    return Object.keys(g.stats).filter(n => !g.retired[n] && !g.stats[n].tops)
+      .sort((a, b) => a.localeCompare(b));
+  }
+
   function counts() {
     const g = gd();
     const names = allNames();
@@ -103,6 +110,9 @@
 
   // ---------- Round setup ----------
 
+  // While comparing with someone, names they've ranked get a chance first: ones you've
+  // seen only once take the in-the-running spots, and ones you haven't seen go in right
+  // after your own added names.
   function buildPool(size) {
     const g = gd();
     const eligible = allNames().filter(n => !g.retired[n]);
@@ -112,14 +122,22 @@
     const half = Math.round((size * RETURNING_SHARE) / 2);
     // Favorites with the fewest rounds behind their score come back first; ties are random.
     const leastTested = shuffle(favs).sort((a, b) => g.stats[a].seen - g.stats[b].seen);
-    const pool = leastTested.slice(0, half).concat(shuffle(running).slice(0, half));
+    const theirs = db.partner ? db.partner[db.gender].favorites : [];
+    const theirSet = new Set(theirs);
+    const rematch = theirs.filter(n => g.stats[n] && g.stats[n].seen === 1 && running.includes(n));
+    const rematchSet = new Set(rematch);
+    const pool = leastTested.slice(0, half)
+      .concat(rematch.concat(shuffle(running).filter(n => !rematchSet.has(n))).slice(0, half));
     const inPool = new Set(pool);
 
-    // Fill with names never seen before (added names first), then with previously-seen
-    // middling names.
+    // Fill with names never seen before (your added names first, then names they've
+    // ranked), then with previously-seen middling names.
     const unseen = shuffle(eligible.filter(n => !g.stats[n]));
     const custom = new Set(g.custom);
-    for (const n of unseen.filter(n => custom.has(n)).concat(unseen.filter(n => !custom.has(n)))) {
+    const order = unseen.filter(n => custom.has(n))
+      .concat(unseen.filter(n => !custom.has(n) && theirSet.has(n)))
+      .concat(unseen.filter(n => !custom.has(n) && !theirSet.has(n)));
+    for (const n of order) {
       if (pool.length >= size) break;
       pool.push(n); inPool.add(n);
     }
@@ -363,6 +381,8 @@
     // Only names that have made a round's top; the rest were never put in order.
     const favs = favorites().filter(([, st]) => st.tops > 0).slice(0, FAVORITE_POOL);
     const retired = allNames().filter(n => g.retired[n]).sort();
+    const running = runningNames();
+    const unseen = allNames().filter(n => !g.stats[n] && !g.retired[n]).sort((a, b) => a.localeCompare(b));
     const label = db.gender === 'boy' ? 'boy' : 'girl';
 
     app.innerHTML = `
@@ -417,15 +437,9 @@
         ${g.custom.length ? `<p class="small muted" style="margin-bottom:0">Added names: ${g.custom.map(esc).join(', ')}</p>` : ''}
       </section>
 
-      ${retired.length ? `
-      <section class="card">
-        <details>
-          <summary>Retired names (${retired.length})</summary>
-          <div class="retired-list">
-            ${retired.map(n => `<span class="chip">${esc(n)}<button type="button" data-restore="${esc(n)}" title="Bring back">↺</button></span>`).join('')}
-          </div>
-        </details>
-      </section>` : ''}
+      ${nameSection('running', 'In the running', 'Seen but not in a top list yet. Tap ✕ to retire one.', running, 'retire')}
+      ${nameSection('unseen', 'Not seen yet', 'Tap ✕ to retire one before it comes up in a round.', unseen, 'retire')}
+      ${nameSection('retired', 'Retired names', '', retired, 'restore')}
 
       <footer class="tools">
         <button type="button" class="btn small" data-action="export">Export history</button>
@@ -461,6 +475,26 @@
         <p class="hint small muted">Keyboard: ← / → to pick, ↓ for neither, Backspace to undo</p>
       </section>
     `;
+  }
+
+  // Collapsible name lists on the home screen. Which ones are open is remembered, so
+  // retiring or restoring a name (which redraws the page) doesn't close the list.
+  const openSections = new Set();
+  function nameSection(key, title, hint, names, action) {
+    if (!names.length) return '';
+    const button = action === 'retire'
+      ? n => `<button type="button" data-retire="${esc(n)}" title="Retire">✕</button>`
+      : n => `<button type="button" data-restore="${esc(n)}" title="Bring back">↺</button>`;
+    return `
+      <section class="card">
+        <details data-section="${key}" ${openSections.has(key) ? 'open' : ''}>
+          <summary>${title} (${names.length})</summary>
+          ${hint ? `<p class="small muted">${hint}</p>` : ''}
+          <div class="retired-list">
+            ${names.map(n => `<span class="chip">${esc(n)}${button(n)}</span>`).join('')}
+          </div>
+        </details>
+      </section>`;
   }
 
   function renderResults() {
@@ -542,6 +576,13 @@
       case 'remove-partner': return removePartner();
     }
   });
+
+  // 'toggle' doesn't bubble, so listen in the capture phase.
+  app.addEventListener('toggle', e => {
+    const key = e.target.dataset && e.target.dataset.section;
+    if (!key) return;
+    if (e.target.open) openSections.add(key); else openSections.delete(key);
+  }, true);
 
   app.addEventListener('change', e => {
     if (e.target.dataset.action === 'import' && e.target.files[0]) importData(e.target.files[0]);

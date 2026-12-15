@@ -19,6 +19,9 @@ Ranks baby names through head-to-head "this or that" picks, with separate boy an
   half at random from names still in the running. Favorites keep getting tested against new names,
   and in-the-running names get another chance, without the same few coming back every time. The
   rest of the pool is names you haven't seen yet.
+- To clear names faster than rounds can, open **In the running** (seen but not in a top list) or
+  **Not seen yet** on the home screen and tap ✕ to retire names directly. Retired names are listed
+  below them, with ↺ to bring one back.
 - Tap "Neither" (or press ↓) when you don't like either name: both are out of the round and retired
   when it ends, without counting toward the quarter.
 - From the results screen you can also retire any name that's still in the running.
@@ -28,7 +31,10 @@ Ranks baby names through head-to-head "this or that" picks, with separate boy an
   everything on that device).
 - To rank names with someone on another device, load their export under "Compare with someone".
   Your history isn't changed: names they added join your list, and your favorites are shown side
-  by side with theirs, names you both like first.
+  by side with theirs, names you both like first. Your side updates after every round; theirs
+  stays as loaded until you load a newer file. While a comparison is loaded, names they've ranked
+  that you haven't seen go into your rounds early, and ones you've only seen once (still in the
+  running) take the in-the-running spots first, so every name they like gets a real chance.
 - You can add your own names from inside the app. Added names you haven't seen yet go into
   your next rounds first.
 
