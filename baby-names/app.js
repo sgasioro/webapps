@@ -93,6 +93,13 @@
     return favorites(g).filter(([, st]) => st.tops > 0).map(([n]) => n);
   }
 
+  // Names you've seen that have never made a round's top and aren't retired.
+  function runningNames() {
+    const g = gd();
+    return Object.keys(g.stats).filter(n => !g.retired[n] && !g.stats[n].tops)
+      .sort((a, b) => a.localeCompare(b));
+  }
+
   function counts() {
     const g = gd();
     const names = allNames();
@@ -103,17 +110,16 @@
 
   // ---------- Round setup ----------
 
-  // With newOnly, no spots are reserved for names you've seen before; they only fill in
-  // once every name has been seen. While comparing with someone, names they've ranked get
-  // a chance first: ones you've seen only once take the in-the-running spots, and ones
-  // you haven't seen go in right after your own added names.
-  function buildPool(size, newOnly) {
+  // While comparing with someone, names they've ranked get a chance first: ones you've
+  // seen only once take the in-the-running spots, and ones you haven't seen go in right
+  // after your own added names.
+  function buildPool(size) {
     const g = gd();
     const eligible = allNames().filter(n => !g.retired[n]);
     const favs = topNames().slice(0, FAVORITE_POOL);
     const favSet = new Set(favs);
     const running = favorites().map(([n]) => n).filter(n => !favSet.has(n));
-    const half = newOnly ? 0 : Math.round((size * RETURNING_SHARE) / 2);
+    const half = Math.round((size * RETURNING_SHARE) / 2);
     // Favorites with the fewest rounds behind their score come back first; ties are random.
     const leastTested = shuffle(favs).sort((a, b) => g.stats[a].seen - g.stats[b].seen);
     const theirs = db.partner ? db.partner[db.gender].favorites : [];
@@ -143,7 +149,7 @@
   }
 
   function startRound() {
-    const pool = buildPool(db.poolSize, db.newOnly);
+    const pool = buildPool(db.poolSize);
     if (pool.length < 2) { alert('Not enough active names left. Restore some retired names or add your own.'); return; }
     // See round.js for how matchups are chosen; picks are [winner, loser] pairs.
     gd().session = { pool, picks: [], k: db.topK };
@@ -375,6 +381,8 @@
     // Only names that have made a round's top; the rest were never put in order.
     const favs = favorites().filter(([, st]) => st.tops > 0).slice(0, FAVORITE_POOL);
     const retired = allNames().filter(n => g.retired[n]).sort();
+    const running = runningNames();
+    const unseen = allNames().filter(n => !g.stats[n] && !g.retired[n]).sort((a, b) => a.localeCompare(b));
     const label = db.gender === 'boy' ? 'boy' : 'girl';
 
     app.innerHTML = `
@@ -395,11 +403,6 @@
           <span class="small muted">Rank the top</span>
           <div class="segmented">
             ${TOP_SIZES.map(n => `<button type="button" data-topk="${n}" aria-pressed="${n === db.topK}">${n}</button>`).join('')}
-          </div>
-          <span class="small muted">Names you've seen</span>
-          <div class="segmented">
-            <button type="button" data-newonly="false" aria-pressed="${!db.newOnly}">Mix in</button>
-            <button type="button" data-newonly="true" aria-pressed="${Boolean(db.newOnly)}">New only</button>
           </div>
         </div>
         <div class="row" style="justify-content: space-between">
@@ -434,15 +437,9 @@
         ${g.custom.length ? `<p class="small muted" style="margin-bottom:0">Added names: ${g.custom.map(esc).join(', ')}</p>` : ''}
       </section>
 
-      ${retired.length ? `
-      <section class="card">
-        <details>
-          <summary>Retired names (${retired.length})</summary>
-          <div class="retired-list">
-            ${retired.map(n => `<span class="chip">${esc(n)}<button type="button" data-restore="${esc(n)}" title="Bring back">↺</button></span>`).join('')}
-          </div>
-        </details>
-      </section>` : ''}
+      ${nameSection('running', 'In the running', 'Seen but not in a top list yet. Tap ✕ to retire one.', running, 'retire')}
+      ${nameSection('unseen', 'Not seen yet', 'Tap ✕ to retire one before it comes up in a round.', unseen, 'retire')}
+      ${nameSection('retired', 'Retired names', '', retired, 'restore')}
 
       <footer class="tools">
         <button type="button" class="btn small" data-action="export">Export history</button>
@@ -478,6 +475,26 @@
         <p class="hint small muted">Keyboard: ← / → to pick, ↓ for neither, Backspace to undo</p>
       </section>
     `;
+  }
+
+  // Collapsible name lists on the home screen. Which ones are open is remembered, so
+  // retiring or restoring a name (which redraws the page) doesn't close the list.
+  const openSections = new Set();
+  function nameSection(key, title, hint, names, action) {
+    if (!names.length) return '';
+    const button = action === 'retire'
+      ? n => `<button type="button" data-retire="${esc(n)}" title="Retire">✕</button>`
+      : n => `<button type="button" data-restore="${esc(n)}" title="Bring back">↺</button>`;
+    return `
+      <section class="card">
+        <details data-section="${key}" ${openSections.has(key) ? 'open' : ''}>
+          <summary>${title} (${names.length})</summary>
+          ${hint ? `<p class="small muted">${hint}</p>` : ''}
+          <div class="retired-list">
+            ${names.map(n => `<span class="chip">${esc(n)}${button(n)}</span>`).join('')}
+          </div>
+        </details>
+      </section>`;
   }
 
   function renderResults() {
@@ -533,7 +550,6 @@
     if (t.dataset.choose) return pick(t);
     if (t.dataset.size) { db.poolSize = Number(t.dataset.size); save(); return render(); }
     if (t.dataset.topk) { db.topK = Number(t.dataset.topk); save(); return render(); }
-    if (t.dataset.newonly) { db.newOnly = t.dataset.newonly === 'true'; save(); return render(); }
     if (t.dataset.restore) {
       const r = gd().lastResult;
       if (r && r.retiredNow.includes(t.dataset.restore)) {
@@ -560,6 +576,13 @@
       case 'remove-partner': return removePartner();
     }
   });
+
+  // 'toggle' doesn't bubble, so listen in the capture phase.
+  app.addEventListener('toggle', e => {
+    const key = e.target.dataset && e.target.dataset.section;
+    if (!key) return;
+    if (e.target.open) openSections.add(key); else openSections.delete(key);
+  }, true);
 
   app.addEventListener('change', e => {
     if (e.target.dataset.action === 'import' && e.target.files[0]) importData(e.target.files[0]);

@@ -19,9 +19,9 @@ Ranks baby names through head-to-head "this or that" picks, with separate boy an
   half at random from names still in the running. Favorites keep getting tested against new names,
   and in-the-running names get another chance, without the same few coming back every time. The
   rest of the pool is names you haven't seen yet.
-- Set "Names you've seen" to **New only** to leave those returning names out and get through the
-  list faster; switch back to **Mix in** for ranking rounds. Seen names still fill in once
-  you've seen every name.
+- To clear names faster than rounds can, open **In the running** (seen but not in a top list) or
+  **Not seen yet** on the home screen and tap ✕ to retire names directly. Retired names are listed
+  below them, with ↺ to bring one back.
 - Tap "Neither" (or press ↓) when you don't like either name: both are out of the round and retired
   when it ends, without counting toward the quarter.
 - From the results screen you can also retire any name that's still in the running.
